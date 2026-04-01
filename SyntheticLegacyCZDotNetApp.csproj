@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!--
+    SyntheticLegacyCZDotNetApp
+    Synthetic .NET legacy application with 57 deliberate containerization blocker
+    violations for Concierto Modernize COMPASS scanner QA validation.
+    Rules: cz-dotnet-0001 through cz-dotnet-0057
+  -->
+  <PropertyGroup>
+    <!-- Targeting .NET Framework 4.8 to trigger cz-dotnet-0056 (.NET Fx 4.x only APIs) -->
+    <TargetFramework>net48</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>SyntheticLegacyCZDotNetApp</AssemblyName>
+    <RootNamespace>SyntheticLegacyCZDotNetApp</RootNamespace>
+    <!-- No Docker/container output configured — triggers cz-dotnet-0041/0049 -->
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- System.Web — IIS/ASP.NET dependencies (cz-dotnet-0020/0022/0024/0053/0054) -->
+    <Reference Include="System.Web" />
+    <Reference Include="System.Configuration" />
+    <Reference Include="System.ServiceModel" />
+    <Reference Include="System.Messaging" />
+    <Reference Include="System.Management" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="Microsoft.Win32.Registry" />
+    <Reference Include="System.Security.Cryptography.ProtectedData" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- app.config with hardcoded transforms — cz-dotnet-0028/0029 -->
+    <None Include="App.config" />
+    <None Include="Web.Release.config" />
+    <None Include="Web.Debug.config" />
+  </ItemGroup>
+</Project>
