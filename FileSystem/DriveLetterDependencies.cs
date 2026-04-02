@@ -1,25 +1,54 @@
-// RULE: cz-dotnet-0006 | Drive Letter Dependencies
-using System; using System.IO;
+// RULE: cz-dotnet-0006 | Drive Letter Dependencies - FIXED
+// BLOCKER: blocker-1 - Replaced hardcoded Windows paths with IPathResolver service
+using System;
+using System.IO;
+using SyntheticLegacyCZDotNetApp.Services;
+
 namespace SyntheticLegacyCZDotNetApp.FileSystem
 {
     public class DriveLetterDependencies
     {
-        private const string DataDrive    = @"D:\Data"; // VIOLATION cz-dotnet-0006: D: drive letter dependency — Linux containers have no drive letters, path always fails
-        private const string BackupDrive  = @"E:\Backup"; // VIOLATION cz-dotnet-0006: E: drive letter — additional drive letters non-existent in Linux container environments
-        public string GetDataPath(string file) { return "D:\" + file; } // VIOLATION cz-dotnet-0006: D:\ prefix in path construction — drive letter reference breaks in Linux containers
-        public string GetArchivePath(string file) { return @"E:\Archive\" + file; } // VIOLATION cz-dotnet-0006: E: drive path concatenation — E: drive unavailable in container filesystem
+        private readonly IPathResolver _pathResolver;
+
+        // FIXED: Inject IPathResolver instead of hardcoded drive letters
+        public DriveLetterDependencies(IPathResolver pathResolver)
+        {
+            _pathResolver = pathResolver ?? throw new ArgumentNullException(nameof(pathResolver));
+        }
+
+        // FIXED: Use path resolver for data path
+        public string GetDataPath(string file)
+        {
+            return _pathResolver.GetDataPath(file);
+        }
+
+        // FIXED: Use path resolver for archive path
+        public string GetArchivePath(string file)
+        {
+            return _pathResolver.GetArchivePath(file);
+        }
+
+        // FIXED: Removed drive enumeration - not needed in containers
         public void CheckDrives()
         {
-            foreach (DriveInfo drive in DriveInfo.GetDrives()) // VIOLATION cz-dotnet-0006: DriveInfo.GetDrives() — returns single root / on Linux, business logic relying on specific drive letters fails
-                Console.WriteLine(drive.Name);
+            // Container environments have a single root filesystem
+            // Log the application data path instead
+            Console.WriteLine($"Application data path: {_pathResolver.GetDataPath()}");
+            Console.WriteLine($"Archive path: {_pathResolver.GetArchivePath()}");
         }
+
+        // FIXED: Check if data directory exists using path resolver
         public bool DataDriveAvailable()
         {
-            return Directory.Exists("D:\"); // VIOLATION cz-dotnet-0006: Directory.Exists on drive root D:\ — always returns false in Linux containers
+            var dataPath = _pathResolver.GetDataPath();
+            return Directory.Exists(dataPath);
         }
+
+        // FIXED: Create directories using path resolver
         public void EnsureDirectories()
         {
-            Directory.CreateDirectory(@"D:\Data\Orders"); // VIOLATION cz-dotnet-0006: Directory.CreateDirectory with D: drive path — throws IOException in Linux containers
+            var ordersPath = _pathResolver.GetDataPath("Orders");
+            Directory.CreateDirectory(ordersPath);
         }
     }
 }

@@ -1,23 +1,64 @@
-// RULE: cz-dotnet-0020 | IIS Dependencies
-using System; using System.Web;
+// RULE: cz-dotnet-0020 | IIS Dependencies - FIXED
+// BLOCKER: blocker-13 - Migrated to ASP.NET Core Middleware
+using System;
+using System.Diagnostics;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+
 namespace SyntheticLegacyCZDotNetApp.IIS
 {
-    public class RequestAuditModule : IHttpModule // VIOLATION cz-dotnet-0020: implementing IHttpModule — IIS HTTP pipeline component, not available in containerized .NET Core applications
+    // FIXED: Replace IHttpModule with ASP.NET Core Middleware
+    public class RequestAuditMiddleware
     {
-        public void Init(HttpApplication ctx)
+        private readonly RequestDelegate _next;
+        private readonly ILogger<RequestAuditMiddleware> _logger;
+
+        public RequestAuditMiddleware(RequestDelegate next, ILogger<RequestAuditMiddleware> logger)
         {
-            ctx.BeginRequest += (s, e) => HttpContext.Current.Items["start"] = DateTime.UtcNow; // VIOLATION cz-dotnet-0020: HttpApplication.BeginRequest event — IIS pipeline event, does not exist in Kestrel-hosted containers
-            ctx.EndRequest   += (s, e) => Console.WriteLine("Duration: " + (DateTime.UtcNow - (DateTime)HttpContext.Current.Items["start"])); // VIOLATION cz-dotnet-0020: HttpApplication.EndRequest event — IIS-specific pipeline hook unavailable in container-native Kestrel host
+            _next = next ?? throw new ArgumentNullException(nameof(next));
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         }
-        public void Dispose() {}
-    }
-    public class LegacyHandler : IHttpHandler // VIOLATION cz-dotnet-0020: implementing IHttpHandler — IIS handler model replaced by middleware in .NET Core/5+ containers
-    {
-        public bool IsReusable => false;
-        public void ProcessRequest(HttpContext ctx)
+
+        public async Task InvokeAsync(HttpContext context)
         {
-            string pool = ctx.Request.ServerVariables["APP_POOL_ID"]; // VIOLATION cz-dotnet-0020: IIS ServerVariables["APP_POOL_ID"] — IIS server variable not present in containerized Kestrel host
-            ctx.Response.End(); // VIOLATION cz-dotnet-0020: HttpResponse.End() — IIS-specific response termination pattern not available in .NET Core container runtime
+            // FIXED: Track request timing in middleware
+            var stopwatch = Stopwatch.StartNew();
+            
+            try
+            {
+                await _next(context);
+            }
+            finally
+            {
+                stopwatch.Stop();
+                _logger.LogInformation("Request {Method} {Path} completed in {Duration}ms",
+                    context.Request.Method,
+                    context.Request.Path,
+                    stopwatch.ElapsedMilliseconds);
+            }
+        }
+    }
+
+    // FIXED: Replace IHttpHandler with endpoint handler
+    public class LegacyHandler
+    {
+        private readonly ILogger<LegacyHandler> _logger;
+
+        public LegacyHandler(ILogger<LegacyHandler> logger)
+        {
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        }
+
+        public async Task ProcessRequest(HttpContext context)
+        {
+            // FIXED: No IIS ServerVariables - use environment variables
+            var appName = Environment.GetEnvironmentVariable("APP_NAME") ?? "LegacyApp";
+            _logger.LogInformation("Processing request in application: {AppName}", appName);
+            
+            // FIXED: Use context.Response.CompleteAsync() instead of Response.End()
+            await context.Response.WriteAsync("Request processed");
+            await context.Response.CompleteAsync();
         }
     }
 }

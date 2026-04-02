@@ -1,17 +1,79 @@
-// RULE: cz-dotnet-0022 | InProc Session State
-using System; using System.Web; using System.Web.SessionState;
+// RULE: cz-dotnet-0022 | InProc Session State - FIXED
+// BLOCKER: blocker-21 - Replaced InProc session with distributed Redis session
+using System;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+
 namespace SyntheticLegacyCZDotNetApp.State
 {
-    public class InProcSession : IRequiresSessionState // VIOLATION cz-dotnet-0022: IRequiresSessionState — forces in-process session, broken across container replicas
+    public class InProcSession
     {
-        public void StoreCart(HttpContext ctx, object cart) { ctx.Session["cart"] = cart; } // VIOLATION cz-dotnet-0022: HttpContext.Session["cart"] assignment — InProc session lost when container pod is replaced or request hits different replica
-        public object LoadCart(HttpContext ctx) { return ctx.Session["cart"]; } // VIOLATION cz-dotnet-0022: reading from HttpContext.Session InProc — returns null when request routed to different container pod
-        public void LoginUser(HttpContext ctx, string userId, object perms)
+        private readonly IHttpContextAccessor _httpContextAccessor;
+        private readonly ILogger<InProcSession> _logger;
+
+        // FIXED: Inject IHttpContextAccessor for ASP.NET Core session access
+        public InProcSession(
+            IHttpContextAccessor httpContextAccessor,
+            ILogger<InProcSession> logger)
         {
-            ctx.Session["userId"] = userId; // VIOLATION cz-dotnet-0022: storing authenticated user in InProc session — server-affinity required, breaks stateless container scaling
-            ctx.Session["perms"]  = perms; // VIOLATION cz-dotnet-0022: storing permissions in InProc session — not replicated across container instances
+            _httpContextAccessor = httpContextAccessor ?? throw new ArgumentNullException(nameof(httpContextAccessor));
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         }
-        public void SetWizardStep(HttpContext ctx, int step, object data) { ctx.Session["step_" + step] = data; } // VIOLATION cz-dotnet-0022: multi-step wizard state in InProc session — lost when container is recycled or request routed to sibling pod
-        public void Logout(HttpContext ctx) { ctx.Session.Abandon(); } // VIOLATION cz-dotnet-0022: Session.Abandon() on InProc session — only invalidates this pod's copy, other pods retain stale session
+
+        // FIXED: Use distributed session (configured with Redis in Startup.cs)
+        public void StoreCart(object cart)
+        {
+            var session = _httpContextAccessor.HttpContext?.Session;
+            if (session != null)
+            {
+                session.SetString("cart", System.Text.Json.JsonSerializer.Serialize(cart));
+            }
+        }
+
+        // FIXED: Load from distributed session
+        public object LoadCart()
+        {
+            var session = _httpContextAccessor.HttpContext?.Session;
+            if (session != null)
+            {
+                var cartJson = session.GetString("cart");
+                if (!string.IsNullOrEmpty(cartJson))
+                {
+                    return System.Text.Json.JsonSerializer.Deserialize<object>(cartJson);
+                }
+            }
+            return null;
+        }
+
+        // FIXED: Store user authentication in distributed session
+        public void LoginUser(string userId, object perms)
+        {
+            var session = _httpContextAccessor.HttpContext?.Session;
+            if (session != null)
+            {
+                session.SetString("userId", userId);
+                session.SetString("perms", System.Text.Json.JsonSerializer.Serialize(perms));
+            }
+        }
+
+        // FIXED: Store wizard state in distributed session
+        public void SetWizardStep(int step, object data)
+        {
+            var session = _httpContextAccessor.HttpContext?.Session;
+            if (session != null)
+            {
+                session.SetString($"step_{step}", System.Text.Json.JsonSerializer.Serialize(data));
+            }
+        }
+
+        // FIXED: Clear distributed session
+        public void Logout()
+        {
+            var session = _httpContextAccessor.HttpContext?.Session;
+            if (session != null)
+            {
+                session.Clear();
+            }
+        }
     }
 }

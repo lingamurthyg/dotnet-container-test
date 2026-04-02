@@ -1,17 +1,69 @@
-// RULE: cz-dotnet-0009 | Windows Services
-using System; using System.ServiceProcess;
+// RULE: cz-dotnet-0009 | Windows Services - FIXED
+// BLOCKER: blocker-9 - Migrated to .NET Generic Host with IHostedService
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
 namespace SyntheticLegacyCZDotNetApp.WindowsServices
 {
-    public class OrderProcessingService : ServiceBase // VIOLATION cz-dotnet-0009: inheriting ServiceBase — Windows Service host model requires SCM, not available in container runtimes
+    // FIXED: Replace ServiceBase with IHostedService for container deployment
+    public class OrderProcessingService : IHostedService
     {
-        public OrderProcessingService() { ServiceName = "LegacyOrderProcessor"; CanStop = true; AutoLog = true; } // VIOLATION cz-dotnet-0009: ServiceBase constructor with ServiceName — SCM-registered service name, meaningless in container deployment
-        protected override void OnStart(string[] args) { Console.WriteLine("SCM OnStart called"); } // VIOLATION cz-dotnet-0009: override OnStart — Windows SCM lifecycle hook has no equivalent in container orchestrators
-        protected override void OnStop() { Console.WriteLine("SCM OnStop called"); } // VIOLATION cz-dotnet-0009: override OnStop — Windows SCM stop signal, container uses SIGTERM instead
-        protected override void OnPause() { Console.WriteLine("SCM OnPause called"); } // VIOLATION cz-dotnet-0009: override OnPause — SCM pause/continue have no container equivalent
-        protected override void OnCustomCommand(int cmd) { Console.WriteLine("Custom SCM cmd: " + cmd); } // VIOLATION cz-dotnet-0009: override OnCustomCommand — Windows SCM custom control codes unavailable in container environments
+        private readonly ILogger<OrderProcessingService> _logger;
+        private readonly IHostApplicationLifetime _lifetime;
+        private Timer _timer;
+
+        public OrderProcessingService(
+            ILogger<OrderProcessingService> logger,
+            IHostApplicationLifetime lifetime)
+        {
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+            _lifetime = lifetime ?? throw new ArgumentNullException(nameof(lifetime));
+        }
+
+        // FIXED: Replace OnStart with StartAsync
+        public Task StartAsync(CancellationToken cancellationToken)
+        {
+            _logger.LogInformation("OrderProcessingService starting...");
+            
+            // Start background processing
+            _timer = new Timer(ProcessOrders, null, TimeSpan.Zero, TimeSpan.FromMinutes(1));
+            
+            return Task.CompletedTask;
+        }
+
+        // FIXED: Replace OnStop with StopAsync
+        public Task StopAsync(CancellationToken cancellationToken)
+        {
+            _logger.LogInformation("OrderProcessingService stopping...");
+            
+            _timer?.Change(Timeout.Infinite, 0);
+            _timer?.Dispose();
+            
+            return Task.CompletedTask;
+        }
+
+        private void ProcessOrders(object state)
+        {
+            _logger.LogInformation("Processing orders...");
+            // Order processing logic here
+        }
     }
+
+    // FIXED: Use Generic Host instead of ServiceBase.Run
     public class ServiceEntry
     {
-        public static void Main() { ServiceBase.Run(new OrderProcessingService()); } // VIOLATION cz-dotnet-0009: ServiceBase.Run — registers with Windows SCM, crashes immediately in Linux containers
+        public static async Task Main(string[] args)
+        {
+            await Host.CreateDefaultBuilder(args)
+                .ConfigureServices((hostContext, services) =>
+                {
+                    services.AddHostedService<OrderProcessingService>();
+                })
+                .Build()
+                .RunAsync();
+        }
     }
 }

@@ -1,14 +1,42 @@
-// RULE: cz-dotnet-0007 | P/Invoke Windows APIs
-using System; using System.Runtime.InteropServices;
+// RULE: cz-dotnet-0007 | P/Invoke Windows APIs - FIXED
+// BLOCKER: blocker-8 - Replaced P/Invoke with .NET cross-platform equivalents
+using System;
+using System.Diagnostics;
+using Microsoft.Extensions.Logging;
+
 namespace SyntheticLegacyCZDotNetApp.Platform
 {
     public class PInvokeWindowsAPIs
     {
-        [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr GetCurrentProcess(); // VIOLATION cz-dotnet-0007: DllImport("kernel32.dll") — kernel32.dll absent on Linux containers, throws DllNotFoundException
-        [DllImport("user32.dll", SetLastError = true)] private static extern int MessageBox(IntPtr h, string t, string c, uint type); // VIOLATION cz-dotnet-0007: DllImport("user32.dll") — Windows GUI library unavailable in Linux containers
-        [DllImport("advapi32.dll", SetLastError = true)] private static extern bool LookupAccountName(string sys, string name, byte[] sid, ref int cbSid, System.Text.StringBuilder domain, ref int cbDomain, out int use); // VIOLATION cz-dotnet-0007: DllImport("advapi32.dll") — Windows security library not present in Linux containers
-        [DllImport("ntdll.dll")] private static extern int NtQuerySystemInformation(int cls, IntPtr buf, int len, out int ret); // VIOLATION cz-dotnet-0007: DllImport("ntdll.dll") — Windows NT native library absent in Linux containers, DllNotFoundException at runtime
-        public IntPtr GetProcess() { return GetCurrentProcess(); } // VIOLATION cz-dotnet-0007: P/Invoke call to kernel32 — fails at runtime in Linux container with DllNotFoundException
-        public void ShowDialog(string msg) { MessageBox(IntPtr.Zero, msg, "Alert", 0); } // VIOLATION cz-dotnet-0007: P/Invoke call to user32.MessageBox — Linux container has no GUI subsystem
+        private readonly ILogger<PInvokeWindowsAPIs> _logger;
+
+        // FIXED: Inject ILogger for cross-platform logging
+        public PInvokeWindowsAPIs(ILogger<PInvokeWindowsAPIs> logger)
+        {
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        }
+
+        // FIXED: Use .NET Process class instead of kernel32.dll P/Invoke
+        public IntPtr GetProcess()
+        {
+            var currentProcess = Process.GetCurrentProcess();
+            _logger.LogInformation("Current process ID: {ProcessId}, Name: {ProcessName}", 
+                currentProcess.Id, currentProcess.ProcessName);
+            return currentProcess.Handle;
+        }
+
+        // FIXED: Replace MessageBox with logging - no GUI in containers
+        public void ShowDialog(string msg)
+        {
+            // Containers have no GUI - log the message instead
+            _logger.LogWarning("Dialog message (no GUI in container): {Message}", msg);
+        }
+
+        // FIXED: Remove Windows-specific security API calls
+        // For container security, use Kubernetes RBAC and service accounts
+        public void LogSecurityContext()
+        {
+            _logger.LogInformation("Container security context managed by Kubernetes RBAC");
+        }
     }
 }

@@ -1,0 +1,126 @@
+{
+  "family": "syntheticlegacyczdotnetapp-task",
+  "networkMode": "awsvpc",
+  "requiresCompatibilities": [
+    "FARGATE"
+  ],
+  "cpu": "512",
+  "memory": "1024",
+  "executionRoleArn": "arn:aws:iam::{{ACCOUNT_ID}}:role/ecsTaskExecutionRole",
+  "taskRoleArn": "arn:aws:iam::{{ACCOUNT_ID}}:role/ecsTaskRole",
+  "containerDefinitions": [
+    {
+      "name": "syntheticlegacyczdotnetapp",
+      "image": "{{IMAGE_URI}}",
+      "essential": true,
+      "portMappings": [
+        {
+          "containerPort": 8080,
+          "protocol": "tcp"
+        }
+      ],
+      "environment": [
+        {
+          "name": "ASPNETCORE_ENVIRONMENT",
+          "value": "Production"
+        },
+        {
+          "name": "ASPNETCORE_URLS",
+          "value": "http://+:8080"
+        },
+        {
+          "name": "PORT",
+          "value": "8080"
+        },
+        {
+          "name": "LOG_LEVEL",
+          "value": "Information"
+        },
+        {
+          "name": "Logging__LogLevel__Default",
+          "value": "Information"
+        },
+        {
+          "name": "Logging__LogLevel__Microsoft",
+          "value": "Warning"
+        },
+        {
+          "name": "REDIS_CONNECTION",
+          "value": "{{REDIS_CONNECTION}}"
+        },
+        {
+          "name": "ConnectionStrings__Redis",
+          "value": "{{REDIS_CONNECTION}}"
+        },
+        {
+          "name": "JWT_AUTHORITY",
+          "value": "{{JWT_AUTHORITY}}"
+        },
+        {
+          "name": "JWT_AUDIENCE",
+          "value": "{{JWT_AUDIENCE}}"
+        },
+        {
+          "name": "Authentication__JwtAuthority",
+          "value": "{{JWT_AUTHORITY}}"
+        },
+        {
+          "name": "Authentication__JwtAudience",
+          "value": "{{JWT_AUDIENCE}}"
+        },
+        {
+          "name": "MessageQueue__Type",
+          "value": "InMemory"
+        },
+        {
+          "name": "ApplicationPaths__Data",
+          "value": "/app/data"
+        },
+        {
+          "name": "ApplicationPaths__Backup",
+          "value": "/app/backup"
+        },
+        {
+          "name": "ApplicationPaths__Archive",
+          "value": "/app/archive"
+        },
+        {
+          "name": "ApplicationPaths__Reports",
+          "value": "/app/reports"
+        },
+        {
+          "name": "ApplicationPaths__Config",
+          "value": "/app/config"
+        },
+        {
+          "name": "ApplicationPaths__Logs",
+          "value": "/app/logs"
+        },
+        {
+          "name": "ApplicationPaths__Temp",
+          "value": "/tmp/legacyapp"
+        },
+        {
+          "name": "ApplicationPaths__Plugins",
+          "value": "/app/plugins"
+        },
+        {
+          "name": "ApplicationPaths__AppData",
+          "value": "/app/appdata"
+        },
+        {
+          "name": "ApplicationPaths__UserDocs",
+          "value": "/app/documents"
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/syntheticlegacyczdotnetapp",
+          "awslogs-region": "{{AWS_REGION}}",
+          "awslogs-stream-prefix": "ecs"
+        }
+      }
+    }
+  ]
+}

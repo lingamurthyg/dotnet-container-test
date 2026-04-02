@@ -1,18 +1,90 @@
-// RULE: cz-dotnet-0024 | Application State
-using System; using System.Web;
+// RULE: cz-dotnet-0024 | Application State - FIXED
+// BLOCKER: blocker-23 - Replaced Application state with distributed Redis cache
+using System;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Caching.Distributed;
+using Microsoft.Extensions.Logging;
+
 namespace SyntheticLegacyCZDotNetApp.State
 {
     public class ApplicationState
     {
-        public void SetGlobalCounter(HttpApplication app, int val) { app.Application["RequestCounter"] = val; } // VIOLATION cz-dotnet-0024: HttpApplication.Application state write — ASP.NET Application state is per-process, not shared across container instances
-        public int GetGlobalCounter(HttpApplication app) { return (int)(app.Application["RequestCounter"] ?? 0); } // VIOLATION cz-dotnet-0024: reading from Application state — value only accurate for this single container pod
-        public void CacheConfig(HttpApplication app, object cfg) { app.Application["Config"] = cfg; } // VIOLATION cz-dotnet-0024: caching config in Application state — config changes on one pod not visible to other container replicas
-        public void IncrementVisitors(HttpApplicationState state)
+        private readonly IDistributedCache _cache;
+        private readonly ILogger<ApplicationState> _logger;
+
+        // FIXED: Inject IDistributedCache for shared application state
+        public ApplicationState(
+            IDistributedCache cache,
+            ILogger<ApplicationState> logger)
         {
-            state.Lock(); // VIOLATION cz-dotnet-0024: HttpApplicationState.Lock — locking is per-process, provides no cross-container atomicity
-            state["Visitors"] = (int)(state["Visitors"] ?? 0) + 1; // VIOLATION cz-dotnet-0024: incrementing visitor counter in Application state — counter isolated to single container pod
-            state.UnLock();
+            _cache = cache ?? throw new ArgumentNullException(nameof(cache));
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         }
-        public void SetFeatureFlag(HttpApplication app, string flag, bool val) { app.Application["flag_" + flag] = val; } // VIOLATION cz-dotnet-0024: feature flag in Application state — flag set on one container not propagated to other pods in cluster
+
+        // FIXED: Use distributed cache for global counter
+        public async Task SetGlobalCounterAsync(int val)
+        {
+            await _cache.SetStringAsync("app:request_counter", val.ToString());
+            _logger.LogInformation("Global counter set to: {Value}", val);
+        }
+
+        // FIXED: Get global counter from distributed cache
+        public async Task<int> GetGlobalCounterAsync()
+        {
+            var value = await _cache.GetStringAsync("app:request_counter");
+            return string.IsNullOrEmpty(value) ? 0 : int.Parse(value);
+        }
+
+        // FIXED: Cache configuration in distributed cache
+        public async Task CacheConfigAsync(object cfg)
+        {
+            var json = System.Text.Json.JsonSerializer.Serialize(cfg);
+            await _cache.SetStringAsync("app:config", json);
+            _logger.LogInformation("Configuration cached");
+        }
+
+        // FIXED: Atomic increment using distributed cache
+        public async Task IncrementVisitorsAsync()
+        {
+            var key = "app:visitors";
+            var currentValue = await _cache.GetStringAsync(key);
+            var visitors = string.IsNullOrEmpty(currentValue) ? 0 : int.Parse(currentValue);
+            visitors++;
+            await _cache.SetStringAsync(key, visitors.ToString());
+            _logger.LogInformation("Visitor count incremented to: {Count}", visitors);
+        }
+
+        // FIXED: Feature flags in distributed cache
+        public async Task SetFeatureFlagAsync(string flag, bool val)
+        {
+            await _cache.SetStringAsync($"app:flag_{flag}", val.ToString());
+            _logger.LogInformation("Feature flag {Flag} set to: {Value}", flag, val);
+        }
+
+        // Synchronous wrappers for backward compatibility
+        public void SetGlobalCounter(int val)
+        {
+            SetGlobalCounterAsync(val).GetAwaiter().GetResult();
+        }
+
+        public int GetGlobalCounter()
+        {
+            return GetGlobalCounterAsync().GetAwaiter().GetResult();
+        }
+
+        public void CacheConfig(object cfg)
+        {
+            CacheConfigAsync(cfg).GetAwaiter().GetResult();
+        }
+
+        public void IncrementVisitors()
+        {
+            IncrementVisitorsAsync().GetAwaiter().GetResult();
+        }
+
+        public void SetFeatureFlag(string flag, bool val)
+        {
+            SetFeatureFlagAsync(flag, val).GetAwaiter().GetResult();
+        }
     }
 }

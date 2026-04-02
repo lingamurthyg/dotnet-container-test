@@ -1,0 +1,201 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: legacyapp
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: legacyapp-config
+  namespace: legacyapp
+data:
+  APP_DATA_PATH: "/app/data"
+  APP_BACKUP_PATH: "/app/backup"
+  APP_ARCHIVE_PATH: "/app/archive"
+  APP_REPORTS_PATH: "/app/reports"
+  APP_CONFIG_PATH: "/app/config"
+  APP_LOGS_PATH: "/app/logs"
+  APP_TEMP_PATH: "/tmp/legacyapp"
+  APP_PLUGINS_PATH: "/app/plugins"
+  APP_APPDATA_PATH: "/app/appdata"
+  APP_USERDOCS_PATH: "/app/documents"
+  APP_INSTALL_PATH: "/app"
+  LOG_LEVEL: "Information"
+  REDIS_CONNECTION: "redis-service:6379"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: legacyapp-secrets
+  namespace: legacyapp
+type: Opaque
+stringData:
+  APP_LICENSE_KEY: "your-license-key-here"
+  JWT_AUTHORITY: "https://your-identity-server.com"
+  JWT_AUDIENCE: "legacy-app-api"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: legacyapp
+  namespace: legacyapp
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: legacyapp
+  template:
+    metadata:
+      labels:
+        app: legacyapp
+    spec:
+      containers:
+      - name: legacyapp
+        image: legacyapp:latest
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8080
+          name: http
+        envFrom:
+        - configMapRef:
+            name: legacyapp-config
+        - secretRef:
+            name: legacyapp-secrets
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "250m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 3
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+        volumeMounts:
+        - name: app-data
+          mountPath: /app/data
+        - name: app-logs
+          mountPath: /app/logs
+        - name: app-reports
+          mountPath: /app/reports
+      volumes:
+      - name: app-data
+        persistentVolumeClaim:
+          claimName: legacyapp-data-pvc
+      - name: app-logs
+        emptyDir: {}
+      - name: app-reports
+        persistentVolumeClaim:
+          claimName: legacyapp-reports-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: legacyapp-service
+  namespace: legacyapp
+spec:
+  selector:
+    app: legacyapp
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 8080
+  type: LoadBalancer
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: legacyapp-data-pvc
+  namespace: legacyapp
+spec:
+  accessModes:
+  - ReadWriteMany
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: legacyapp-reports-pvc
+  namespace: legacyapp
+spec:
+  accessModes:
+  - ReadWriteMany
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: legacyapp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+      - name: redis
+        image: redis:7-alpine
+        ports:
+        - containerPort: 6379
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "100m"
+          limits:
+            memory: "256Mi"
+            cpu: "200m"
+        volumeMounts:
+        - name: redis-data
+          mountPath: /data
+      volumes:
+      - name: redis-data
+        persistentVolumeClaim:
+          claimName: redis-data-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis-service
+  namespace: legacyapp
+spec:
+  selector:
+    app: redis
+  ports:
+  - protocol: TCP
+    port: 6379
+    targetPort: 6379
+  type: ClusterIP
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: redis-data-pvc
+  namespace: legacyapp
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi

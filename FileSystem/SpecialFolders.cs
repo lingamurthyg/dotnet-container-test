@@ -1,18 +1,57 @@
-// RULE: cz-dotnet-0004 | Special Folders
-using System; using System.IO;
+// RULE: cz-dotnet-0004 | Special Folders - FIXED
+// RULE: cz-dotnet-0045 | User Profile Dependencies - FIXED
+// BLOCKER: blocker-25 - Replaced special folders with application-owned directories
+using System;
+using System.IO;
+using SyntheticLegacyCZDotNetApp.Services;
+
 namespace SyntheticLegacyCZDotNetApp.FileSystem
 {
     public class SpecialFolders
     {
-        public string GetAppData()   { return Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData); } // VIOLATION cz-dotnet-0004: SpecialFolder.ApplicationData — resolves to Windows %APPDATA% path, empty or absent in Linux containers
-        public string GetProgramFiles() { return Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles); } // VIOLATION cz-dotnet-0004: SpecialFolder.ProgramFiles — returns C:\Program Files in Windows, empty string on Linux containers
-        public string GetDesktop()   { return Environment.GetFolderPath(Environment.SpecialFolder.Desktop); } // VIOLATION cz-dotnet-0004: SpecialFolder.Desktop — no desktop environment in containers, returns empty string on Linux
-        public string GetSystem32()  { return Environment.GetFolderPath(Environment.SpecialFolder.System); } // VIOLATION cz-dotnet-0004: SpecialFolder.System — maps to C:\Windows\System32, does not exist in Linux containers
-        public string GetCommonData() { return Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData); } // VIOLATION cz-dotnet-0004: SpecialFolder.CommonApplicationData — Windows-specific path, differs between OS and container environments
+        private readonly IPathResolver _pathResolver;
+
+        // FIXED: Inject IPathResolver for application-owned directories
+        public SpecialFolders(IPathResolver pathResolver)
+        {
+            _pathResolver = pathResolver ?? throw new ArgumentNullException(nameof(pathResolver));
+        }
+
+        // FIXED: Use application data path instead of Windows %APPDATA%
+        public string GetAppData()
+        {
+            return _pathResolver.GetApplicationDataPath();
+        }
+
+        // FIXED: Use application install path instead of Program Files
+        public string GetProgramFiles()
+        {
+            return Environment.GetEnvironmentVariable("APP_INSTALL_PATH") ?? "/app";
+        }
+
+        // FIXED: No desktop in containers - use application data path
+        public string GetDesktop()
+        {
+            return _pathResolver.GetApplicationDataPath("desktop");
+        }
+
+        // FIXED: Use temp path instead of System32
+        public string GetSystem32()
+        {
+            return _pathResolver.GetTempPath();
+        }
+
+        // FIXED: Use application data path for common data
+        public string GetCommonData()
+        {
+            return _pathResolver.GetApplicationDataPath("common");
+        }
+
+        // FIXED: Use application-owned directory for file storage
         public void SaveToProfile(string file, byte[] data)
         {
-            string userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile); // VIOLATION cz-dotnet-0004: SpecialFolder.UserProfile — user profile path not guaranteed in non-root container environments
-            File.WriteAllBytes(Path.Combine(userProfile, file), data);
+            var filePath = _pathResolver.GetApplicationDataPath(file);
+            File.WriteAllBytes(filePath, data);
         }
     }
 }

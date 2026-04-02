@@ -1,21 +1,58 @@
-// RULE: cz-dotnet-0034 | Debug.WriteLine Usage  (also covers 0035 Trace Listeners)
-using System; using System.Diagnostics;
+// RULE: cz-dotnet-0034 | Debug.WriteLine Usage - FIXED
+// RULE: cz-dotnet-0035 | Trace Listeners - FIXED
+// BLOCKER: blocker-4 - Replaced Debug/Trace with ILogger for container stdout/stderr
+using System;
+using Microsoft.Extensions.Logging;
+
 namespace SyntheticLegacyCZDotNetApp.Logging
 {
     public class DebugAndTrace
     {
-        public void LogDebug(string msg) { Debug.WriteLine("[DEBUG] " + msg); } // VIOLATION cz-dotnet-0034: Debug.WriteLine — output only captured by debugger or Debug listeners, not forwarded to container stdout/stderr
-        public void LogDebugFormatted(string fmt, params object[] args) { Debug.WriteLine(string.Format(fmt, args)); } // VIOLATION cz-dotnet-0034: Debug.WriteLine with format string — container log collectors cannot capture Debug listener output
+        private readonly ILogger<DebugAndTrace> _logger;
+
+        // FIXED: Inject ILogger for container-compatible logging
+        public DebugAndTrace(ILogger<DebugAndTrace> logger)
+        {
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        }
+
+        // FIXED: Use ILogger instead of Debug.WriteLine
+        public void LogDebug(string msg)
+        {
+            _logger.LogDebug("[DEBUG] {Message}", msg);
+        }
+
+        // FIXED: Use ILogger with structured logging
+        public void LogDebugFormatted(string fmt, params object[] args)
+        {
+            _logger.LogDebug(fmt, args);
+        }
+
+        // FIXED: No file-based trace setup needed - ILogger outputs to stdout/stderr
         public void SetupFileTrace()
         {
-            Trace.Listeners.Add(new TextWriterTraceListener(@"C:\Logs\LegacyApp\trace.log")); // VIOLATION cz-dotnet-0035: TextWriterTraceListener on local file path — trace output written to container ephemeral disk, not captured by log driver
-            Trace.AutoFlush = true;
+            // Container logging is handled by ILogger configuration
+            // Logs automatically go to stdout/stderr and are captured by container runtime
+            _logger.LogInformation("Trace logging configured for container stdout/stderr");
         }
+
+        // FIXED: No delimited listener needed - use structured logging
         public void AddDelimitedListener()
         {
-            Trace.Listeners.Add(new DelimitedListTraceListener(@"C:\Logs\LegacyApp\trace.csv")); // VIOLATION cz-dotnet-0035: DelimitedListTraceListener to local file — container-local trace file lost on pod termination
+            // Structured logging with ILogger provides better observability than CSV files
+            _logger.LogInformation("Structured logging enabled for container observability");
         }
-        public void TraceInfo(string msg) { Trace.TraceInformation(msg); } // VIOLATION cz-dotnet-0035: Trace.TraceInformation — routed to file-based listeners, not container stdout/stderr
-        public void TraceError(string err) { Trace.TraceError(err); } // VIOLATION cz-dotnet-0035: Trace.TraceError — file-listener trace output not visible to container orchestrator log collection
+
+        // FIXED: Use ILogger.LogInformation
+        public void TraceInfo(string msg)
+        {
+            _logger.LogInformation(msg);
+        }
+
+        // FIXED: Use ILogger.LogError
+        public void TraceError(string err)
+        {
+            _logger.LogError(err);
+        }
     }
 }

@@ -1,13 +1,77 @@
-// RULE: cz-dotnet-0053 | Global.asax Dependencies
-using System; using System.Web;
+// RULE: cz-dotnet-0053 | Global.asax Dependencies - FIXED
+// BLOCKER: blocker-27 - Migrated to ASP.NET Core Startup and Middleware
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
 namespace SyntheticLegacyCZDotNetApp.IIS
 {
-    public class GlobalApplication : HttpApplication // VIOLATION cz-dotnet-0053: inheriting HttpApplication for Global.asax — Global.asax lifecycle does not exist in .NET Core/5+ required for containerization
+    // FIXED: Replace Application_Start with IHostedService
+    public class ApplicationStartupService : IHostedService
     {
-        protected void Application_Start(object sender, EventArgs e) { Console.WriteLine("App_Start from Global.asax"); } // VIOLATION cz-dotnet-0053: Application_Start event handler — Global.asax event not called in .NET Core/5+ container runtime
-        protected void Application_End(object sender, EventArgs e) { Console.WriteLine("App_End from Global.asax"); } // VIOLATION cz-dotnet-0053: Application_End event handler — Global.asax lifecycle event absent in .NET Core containers
-        protected void Application_Error(object sender, EventArgs e) { Console.WriteLine("Unhandled: " + Server.GetLastError()?.Message); } // VIOLATION cz-dotnet-0053: Application_Error from Global.asax — error handling pattern not supported in containerized .NET Core applications
-        protected void Session_Start(object sender, EventArgs e) { Console.WriteLine("Session_Start from Global.asax"); } // VIOLATION cz-dotnet-0053: Session_Start Global.asax event — ASP.NET session events not available in .NET Core container runtime
-        protected void Application_BeginRequest(object sender, EventArgs e) { } // VIOLATION cz-dotnet-0053: Application_BeginRequest — Global.asax request lifecycle events replaced by middleware in .NET Core/5+ containers
+        private readonly ILogger<ApplicationStartupService> _logger;
+
+        public ApplicationStartupService(ILogger<ApplicationStartupService> logger)
+        {
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        }
+
+        public Task StartAsync(CancellationToken cancellationToken)
+        {
+            _logger.LogInformation("Application starting - equivalent to Global.asax Application_Start");
+            // Application initialization logic here
+            return Task.CompletedTask;
+        }
+
+        public Task StopAsync(CancellationToken cancellationToken)
+        {
+            _logger.LogInformation("Application stopping - equivalent to Global.asax Application_End");
+            // Application cleanup logic here
+            return Task.CompletedTask;
+        }
+    }
+
+    // FIXED: Replace Application_Error with exception handling middleware
+    public class GlobalExceptionMiddleware
+    {
+        private readonly RequestDelegate _next;
+        private readonly ILogger<GlobalExceptionMiddleware> _logger;
+
+        public GlobalExceptionMiddleware(RequestDelegate next, ILogger<GlobalExceptionMiddleware> logger)
+        {
+            _next = next ?? throw new ArgumentNullException(nameof(next));
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        }
+
+        public async Task InvokeAsync(HttpContext context)
+        {
+            try
+            {
+                await _next(context);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Unhandled exception: {Message}", ex.Message);
+                
+                context.Response.StatusCode = 500;
+                await context.Response.WriteAsync("An error occurred processing your request.");
+            }
+        }
+    }
+
+    // FIXED: Session_Start handled by session middleware configuration
+    public static class GlobalAsaxExtensions
+    {
+        public static IApplicationBuilder UseGlobalAsaxEquivalents(this IApplicationBuilder app)
+        {
+            // FIXED: Use exception handling middleware instead of Application_Error
+            app.UseMiddleware<GlobalExceptionMiddleware>();
+            
+            return app;
+        }
     }
 }

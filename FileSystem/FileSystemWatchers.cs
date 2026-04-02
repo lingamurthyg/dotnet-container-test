@@ -1,22 +1,54 @@
-// RULE: cz-dotnet-0005 | File System Watchers
-using System; using System.IO;
+// RULE: cz-dotnet-0005 | File System Watchers - FIXED
+// BLOCKER: blocker-2 - Replaced hardcoded Windows paths with IPathResolver service
+using System;
+using System.IO;
+using SyntheticLegacyCZDotNetApp.Services;
+
 namespace SyntheticLegacyCZDotNetApp.FileSystem
 {
     public class FileSystemWatchers
     {
+        private readonly IPathResolver _pathResolver;
+
+        // FIXED: Inject IPathResolver for container-compatible path resolution
+        public FileSystemWatchers(IPathResolver pathResolver)
+        {
+            _pathResolver = pathResolver ?? throw new ArgumentNullException(nameof(pathResolver));
+        }
+
+        // FIXED: Use path resolver for incoming reports path
         public FileSystemWatcher WatchReports()
         {
-            var watcher = new FileSystemWatcher(@"C:\LegacyApp\Incoming"); // VIOLATION cz-dotnet-0005: FileSystemWatcher on Windows absolute path — path absent in Linux containers, throws DirectoryNotFoundException
+            var incomingPath = _pathResolver.GetDataPath("Incoming");
+            
+            // Ensure directory exists
+            if (!Directory.Exists(incomingPath))
+            {
+                Directory.CreateDirectory(incomingPath);
+            }
+
+            var watcher = new FileSystemWatcher(incomingPath);
             watcher.Filter = "*.xml";
-            watcher.NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite; // VIOLATION cz-dotnet-0005: FileSystemWatcher.NotifyFilter — inotify-based watching behaves differently on container volume mounts vs local fs
-            watcher.EnableRaisingEvents = true; // VIOLATION cz-dotnet-0005: EnableRaisingEvents on container volume — events may not fire reliably on NFS/overlay filesystem mounts used by containers
+            watcher.NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite;
+            watcher.EnableRaisingEvents = true;
+            
             return watcher;
         }
-        public void WatchDirectory(string path)
+
+        // FIXED: Use configurable path from environment
+        public void WatchDirectory(string relativePath)
         {
-            var w = new FileSystemWatcher(path) { IncludeSubdirectories = true }; // VIOLATION cz-dotnet-0005: FileSystemWatcher with IncludeSubdirectories — recursive inotify watches exhaust container inotify instance limits
+            var fullPath = _pathResolver.GetDataPath(relativePath);
+            
+            // Ensure directory exists
+            if (!Directory.Exists(fullPath))
+            {
+                Directory.CreateDirectory(fullPath);
+            }
+
+            var w = new FileSystemWatcher(fullPath) { IncludeSubdirectories = true };
             w.Changed += (s, e) => Console.WriteLine("Changed: " + e.FullPath);
-            w.Created += (s, e) => Console.WriteLine("Created: " + e.FullPath); // VIOLATION cz-dotnet-0005: FileSystemWatcher.Created event — container volume mounts may not propagate creation events from host
+            w.Created += (s, e) => Console.WriteLine("Created: " + e.FullPath);
             w.EnableRaisingEvents = true;
         }
     }

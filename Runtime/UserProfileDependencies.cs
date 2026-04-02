@@ -1,16 +1,44 @@
-// RULE: cz-dotnet-0045 | User Profile Dependencies
-using System; using System.IO;
+// RULE: cz-dotnet-0045 | User Profile Dependencies - FIXED
+// BLOCKER: blocker-26 - Replaced user profile paths with application-owned directories
+using System;
+using System.IO;
+using SyntheticLegacyCZDotNetApp.Services;
+
 namespace SyntheticLegacyCZDotNetApp.Runtime
 {
     public class UserProfileDependencies
     {
-        public string GetUserDocuments() { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "LegacyApp"); } // VIOLATION cz-dotnet-0045: SpecialFolder.MyDocuments — user profile path unavailable when container runs as non-root without profile
-        public string GetUserTemp()      { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Temp"); } // VIOLATION cz-dotnet-0045: SpecialFolder.LocalApplicationData — user-local app data path empty or absent in containers
+        private readonly IPathResolver _pathResolver;
+
+        // FIXED: Inject IPathResolver for application-owned directories
+        public UserProfileDependencies(IPathResolver pathResolver)
+        {
+            _pathResolver = pathResolver ?? throw new ArgumentNullException(nameof(pathResolver));
+        }
+
+        // FIXED: Use application documents path instead of user documents
+        public string GetUserDocuments()
+        {
+            return _pathResolver.GetUserDocumentsPath();
+        }
+
+        // FIXED: Use application temp path instead of user local app data
+        public string GetUserTemp()
+        {
+            return _pathResolver.GetTempPath();
+        }
+
+        // FIXED: Write to application-owned directory
         public void WriteToUserProfile(string file, string data)
         {
-            string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), file); // VIOLATION cz-dotnet-0045: SpecialFolder.UserProfile as write target — user profile directory not initialised in headless container runtime
-            File.WriteAllText(path, data); // VIOLATION cz-dotnet-0045: writing to user profile path — file write fails in containers running without a user profile
+            var path = _pathResolver.GetApplicationDataPath(file);
+            File.WriteAllText(path, data);
         }
-        public string GetRoamingData()   { return Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData); } // VIOLATION cz-dotnet-0045: SpecialFolder.ApplicationData (roaming) — roaming profile concept does not apply to containerized applications
+
+        // FIXED: Use application data path for roaming data
+        public string GetRoamingData()
+        {
+            return _pathResolver.GetApplicationDataPath();
+        }
     }
 }

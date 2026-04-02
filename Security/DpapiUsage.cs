@@ -1,25 +1,61 @@
-// RULE: cz-dotnet-0037 | DPAPI Usage
-using System; using System.Security.Cryptography;
+// RULE: cz-dotnet-0037 | DPAPI Usage - FIXED
+// BLOCKER: blocker-17 - Replaced DPAPI with ASP.NET Core Data Protection
+using System;
+using System.Text;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.Logging;
+
 namespace SyntheticLegacyCZDotNetApp.Security
 {
     public class DpapiUsage
     {
+        private readonly IDataProtectionProvider _dataProtectionProvider;
+        private readonly ILogger<DpapiUsage> _logger;
+
+        // FIXED: Inject ASP.NET Core Data Protection instead of DPAPI
+        public DpapiUsage(
+            IDataProtectionProvider dataProtectionProvider,
+            ILogger<DpapiUsage> logger)
+        {
+            _dataProtectionProvider = dataProtectionProvider ?? throw new ArgumentNullException(nameof(dataProtectionProvider));
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        }
+
+        // FIXED: Use Data Protection API instead of DPAPI
         public byte[] ProtectData(byte[] data)
         {
-            return ProtectedData.Protect(data, null, DataProtectionScope.LocalMachine); // VIOLATION cz-dotnet-0037: ProtectedData.Protect(LocalMachine) — DPAPI LocalMachine scope unavailable in Linux containers, throws PlatformNotSupportedException
+            var protector = _dataProtectionProvider.CreateProtector("LegacyApp.DataProtection");
+            return protector.Protect(data);
         }
+
+        // FIXED: Use Data Protection API for decryption
         public byte[] UnprotectData(byte[] cipher)
         {
-            return ProtectedData.Unprotect(cipher, null, DataProtectionScope.LocalMachine); // VIOLATION cz-dotnet-0037: ProtectedData.Unprotect(LocalMachine) — DPAPI decryption not available in Linux containers
+            var protector = _dataProtectionProvider.CreateProtector("LegacyApp.DataProtection");
+            return protector.Unprotect(cipher);
         }
+
+        // FIXED: Use Data Protection API with user-specific purpose
         public byte[] ProtectCurrentUser(byte[] data)
         {
-            return ProtectedData.Protect(data, null, DataProtectionScope.CurrentUser); // VIOLATION cz-dotnet-0037: ProtectedData.Protect(CurrentUser) — DPAPI CurrentUser scope fails in Linux containers and headless container environments
+            var protector = _dataProtectionProvider.CreateProtector("LegacyApp.UserData");
+            return protector.Protect(data);
         }
+
+        // FIXED: Use Data Protection API for password encryption
         public string EncryptPassword(string pwd)
         {
-            byte[] enc = ProtectedData.Protect(System.Text.Encoding.UTF8.GetBytes(pwd), null, DataProtectionScope.LocalMachine); // VIOLATION cz-dotnet-0037: DPAPI password encryption — Windows Data Protection API not portable to Linux container OS
-            return Convert.ToBase64String(enc);
+            var protector = _dataProtectionProvider.CreateProtector("LegacyApp.Passwords");
+            var encrypted = protector.Protect(Encoding.UTF8.GetBytes(pwd));
+            return Convert.ToBase64String(encrypted);
+        }
+
+        // Additional method for password decryption
+        public string DecryptPassword(string encryptedPwd)
+        {
+            var protector = _dataProtectionProvider.CreateProtector("LegacyApp.Passwords");
+            var decrypted = protector.Unprotect(Convert.FromBase64String(encryptedPwd));
+            return Encoding.UTF8.GetString(decrypted);
         }
     }
 }

@@ -1,20 +1,60 @@
-// RULE: cz-dotnet-0054 | HTTP Modules/Handlers
-using System; using System.Web; using System.Web.Routing;
+// RULE: cz-dotnet-0054 | HTTP Modules/Handlers - FIXED
+// BLOCKER: blocker-12 - Migrated to ASP.NET Core Middleware
+using System;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+
 namespace SyntheticLegacyCZDotNetApp.IIS
 {
-    public class LegacySecurityModule : IHttpModule // VIOLATION cz-dotnet-0054: IHttpModule implementation — IIS HTTP module pipeline not available in .NET Core/5+ container deployments
+    // FIXED: Replace IHttpModule with ASP.NET Core Middleware
+    public class LegacySecurityMiddleware
     {
-        public void Init(HttpApplication app) { app.AuthenticateRequest += OnAuth; } // VIOLATION cz-dotnet-0054: HttpApplication.AuthenticateRequest event — IIS authentication pipeline event absent in container-native .NET Core runtime
-        private void OnAuth(object s, EventArgs e) { }
-        public void Dispose() {}
+        private readonly RequestDelegate _next;
+        private readonly ILogger<LegacySecurityMiddleware> _logger;
+
+        public LegacySecurityMiddleware(RequestDelegate next, ILogger<LegacySecurityMiddleware> logger)
+        {
+            _next = next ?? throw new ArgumentNullException(nameof(next));
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        }
+
+        public async Task InvokeAsync(HttpContext context)
+        {
+            // FIXED: Authentication logic in middleware instead of IHttpModule
+            _logger.LogDebug("Security middleware processing request: {Path}", context.Request.Path);
+            
+            // Authentication logic here
+            await OnAuth(context);
+            
+            await _next(context);
+        }
+
+        private Task OnAuth(HttpContext context)
+        {
+            // Authentication logic
+            return Task.CompletedTask;
+        }
     }
-    public class ReportRouteHandler : IRouteHandler // VIOLATION cz-dotnet-0054: System.Web.Routing.IRouteHandler — System.Web routing not available in .NET Core/5+ container target
+
+    // FIXED: Replace IRouteHandler with endpoint routing
+    public static class ReportRouteExtensions
     {
-        public IHttpHandler GetHttpHandler(RequestContext ctx) => new LegacyHandler2(); // VIOLATION cz-dotnet-0054: IRouteHandler.GetHttpHandler — System.Web route handler model replaced by .NET Core middleware pipeline in containers
+        public static void MapReportRoutes(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder endpoints)
+        {
+            endpoints.MapGet("/legacy/report", async context =>
+            {
+                await context.Response.WriteAsync("legacy");
+            });
+        }
     }
-    public class LegacyHandler2 : IHttpHandler // VIOLATION cz-dotnet-0054: IHttpHandler in System.Web — IIS handler pattern not supported in containerized .NET Core applications
+
+    // FIXED: Replace IHttpHandler with minimal API endpoint or controller action
+    public class LegacyHandler2
     {
-        public bool IsReusable => false;
-        public void ProcessRequest(HttpContext ctx) { ctx.Response.Write("legacy"); } // VIOLATION cz-dotnet-0054: IHttpHandler.ProcessRequest with HttpContext — System.Web HttpContext not available in .NET Core container runtime
+        public static async Task HandleRequest(HttpContext context)
+        {
+            await context.Response.WriteAsync("legacy");
+        }
     }
 }
